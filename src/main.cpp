@@ -5,97 +5,117 @@
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 
-Adafruit_SSD1306 display1(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
-Adafruit_SSD1306 display2(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
+Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, -1);
 
-// Master drawing function that handles eye positions and open/closed states independently
-void drawEyes(int pupilX1, int pupilX2, bool leftOpen, bool rightOpen)
-{
+// Ghost position and movement variables (reduced speeds for a slower glide)
+float ghostX = 40.0;
+float ghostY = 10.0;
+float velocityX = 0.6; // Slower X speed
+float velocityY = 0.5; // Slower Y speed
 
-    // --- Display 1 (0x3D) - Left Eye ---
-    display1.clearDisplay();
-    if (leftOpen)
-    {
-        display1.fillRoundRect(24, 6, 80, 52, 16, WHITE);
-        display1.fillRoundRect(pupilX1, 14, 24, 36, 8, BLACK);
-    }
-    else
-    {
-        display1.fillRect(24, 30, 80, 4, WHITE);
-    }
-    display1.display();
+// Ghost dimensions
+const int ghostW = 44;
+const int ghostH = 48;
 
-    // --- Display 2 (0x3C) - Right Eye ---
-    display2.clearDisplay();
-    if (rightOpen)
-    {
-        display2.fillRoundRect(24, 12, 80, 46, 14, WHITE);
-        display2.fillRoundRect(pupilX2, 19, 20, 32, 6, BLACK);
-        display2.drawLine(24, 4, 104, 8, WHITE);
-    }
-    else
-    {
-        display2.fillRect(24, 30, 80, 4, WHITE);
-        display2.drawLine(24, 4, 104, 8, WHITE);
-    }
-    display2.display();
-}
+// Blink control variables
+unsigned long lastBlinkTime = 0;
+bool isBlinking = false;
+unsigned long blinkDuration = 150; // How long the blink lasts in milliseconds
 
 void setup()
 {
-    if (!display1.begin(SSD1306_SWITCHCAPVCC, 0x3D))
+    if (!display.begin(SSD1306_SWITCHCAPVCC, 0x3C))
     {
+        // Try 0x3D if your display doesn't turn on
         for (;;)
             ;
     }
+    display.clearDisplay();
+    display.display();
+}
+// --- LARGE GHOST DRAWING FUNCTION WITH BLINK SUPPORT ---
+void drawLargeGhost(int x, int y, int w, int h, bool blinking)
+{
+    int headRadius = w / 2;
 
-    if (!display2.begin(SSD1306_SWITCHCAPVCC, 0x3C))
+    // Main Body
+    display.fillCircle(x + headRadius, y + headRadius, headRadius, WHITE);
+    display.fillRect(x, y + headRadius, w, h - headRadius, WHITE);
+
+    // Wavy Skirt / Bottom Tentacles
+    int skirtY = y + h;
+    int numWaves = 4;
+    int waveWidth = w / numWaves;
+    for (int wIdx = 0; wIdx < numWaves; wIdx++)
     {
-        for (;;)
-            ;
+        int wx = x + (wIdx * waveWidth);
+        display.fillTriangle(wx, skirtY, wx + (waveWidth / 2), skirtY - 5, wx + waveWidth, skirtY, BLACK);
     }
 
-    display1.clearDisplay();
-    display2.clearDisplay();
+    // Face (Open or Blinking)
+    if (!blinking)
+    {
+        // Normal Open Face
+        display.fillCircle(x + (w * 0.3), y + 16, 3, BLACK); // Left eye
+        display.fillCircle(x + (w * 0.7), y + 16, 3, BLACK); // Right eye
+        display.fillCircle(x + (w * 0.5), y + 25, 2, BLACK); // Mouth
+    }
+    else
+    {
+        // Blinking Face (Horizontal lines for closed eyes)
+        display.fillRect(x + (w * 0.22), y + 15, 6, 2, BLACK);
+        display.fillRect(x + (w * 0.62), y + 15, 6, 2, BLACK);
+        display.fillCircle(x + (w * 0.5), y + 25, 2, BLACK); // Mouth stays open slightly
+    }
 }
 
 void loop()
 {
-    drawEyes(54, 54, true, true);
-    delay(3000);
+    display.clearDisplay();
 
-    drawEyes(54, 54, false, false);
-    delay(200);
-    drawEyes(54, 54, true, true);
-    delay(2000);
+    // 1. Move the ghost position diagonally
+    ghostX += velocityX;
+    ghostY += velocityY;
 
-    drawEyes(54, 54, false, true);
-    delay(100);
+    // 2. Bounce off the screen edges
+    if (ghostX <= 0)
+    {
+        ghostX = 0;
+        velocityX = -velocityX;
+    }
+    else if (ghostX >= SCREEN_WIDTH - ghostW)
+    {
+        ghostX = SCREEN_WIDTH - ghostW;
+        velocityX = -velocityX;
+    }
 
-    drawEyes(54, 54, true, false);
-    delay(100);
+    if (ghostY <= 0)
+    {
+        ghostY = 0;
+        velocityY = -velocityY;
+    }
+    else if (ghostY >= SCREEN_HEIGHT - ghostH)
+    {
+        ghostY = SCREEN_HEIGHT - ghostH;
+        velocityY = -velocityY;
+    }
 
-    drawEyes(54, 54, true, true);
-    delay(1000);
+    // 3. Handle random blinking timing
+    unsigned long currentTime = millis();
+    if (!isBlinking && (currentTime - lastBlinkTime > random(2500, 5000)))
+    {
+        isBlinking = true;
+        lastBlinkTime = currentTime;
+    }
+    else if (isBlinking && (currentTime - lastBlinkTime > blinkDuration))
+    {
+        isBlinking = false;
+        lastBlinkTime = currentTime; // Reset timer for the next blink interval
+    }
 
-    drawEyes(30, 70, true, true);
-    delay(1000);
+    // 4. Draw the ghost at its current coordinates
+    drawLargeGhost((int)ghostX, (int)ghostY, ghostW, ghostH, isBlinking);
 
-    drawEyes(54, 54, true, true);
-    delay(2500);
-
-    drawEyes(54, 54, false, true);
-    delay(200);
-
-    drawEyes(54, 54, true, true);
-    delay(2000);
-
-    drawEyes(70, 70, true, true);
-    delay(1000);
-
-    drawEyes(54, 54, true, true);
-    delay(2000);
-
-    drawEyes(70, 70, true, true);
-    delay(1000);
+    display.display();
+    delay(25); // Frame delay for smooth, slow movement
 }
